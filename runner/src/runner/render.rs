@@ -31,6 +31,7 @@ impl<D: DataSource> Runner<D> {
         loop {
             let mut preview = Ids::default();
             preview.tabs.carried = ids.tabs.carried.clone();
+            preview.owned = ids.owned.clone();
             let mut update = self.instance_update(&mut preview);
             update.fonts = Some(std::rc::Rc::new(std::cell::RefCell::new(
                 self.fonts.borrow().clone(),

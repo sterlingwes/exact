@@ -1210,6 +1210,7 @@ impl<D: DataSource> Runner<D> {
         audio.transport_stood(&mut runner);
         let mut ids = std::mem::take(&mut runner.ids);
         ids.tabs.carried = carried.map(|c| c.panels.clone()).unwrap_or_default();
+        ids.owned = carried.map(|c| c.owned.clone()).unwrap_or_default();
         let lists = runner.prepare_view_ids(&mut ids, carried)?;
         let (tree, ops, surfaces, notes, shown) = {
             let mut u = runner.instance_update(&mut ids);
@@ -1219,6 +1220,8 @@ impl<D: DataSource> Runner<D> {
             (tree, u.ops, u.surfaces, u.notes, u.shown)
         };
         ids.finish_first_frame();
+        // Instances built later start from their initializers.
+        ids.owned = Vec::new();
         (runner.notes, runner.shown) = (notes, shown);
         runner.ids = ids;
         runner.tree = Some(tree);

@@ -24,12 +24,14 @@ mod keys;
 mod list_places;
 pub mod looks;
 mod media;
+mod owned;
 mod owners;
 pub(crate) mod place;
 mod portal;
 mod retained;
 pub(crate) use list_places::CandidateLists;
 pub use list_places::RetainedLists;
+pub use owned::CarriedOwned;
 pub use owners::OwnerInst;
 pub use retained::RetainedViews;
 mod rare;
@@ -274,6 +276,8 @@ pub struct Ids {
     /// Every row that read a theme token (LLP 1121 D7).
     pub theme: theme::ThemeIndex,
     pub(crate) tabs: tabs::Tabs, // tab panels waiting for their first selection (tabs.rs)
+    /// Instance state a replacement carried, until the first tree takes it (`owned`).
+    pub(crate) owned: CarriedOwned,
     /// Viewport width crossed a `Plan.media` breakpoint since the last commit (LLP 1048.003 D3).
     pub(crate) media_changed: bool,
     /// Display scale moved a display-dependent length (`-exact-hairline` or snapped border): invalidate cached collection extents on this commit.
@@ -496,6 +500,9 @@ pub(crate) trait InitializerFacts {
 pub struct Update<'a> {
     pub(crate) initializer_facts: Option<&'a dyn InitializerFacts>,
     pub(crate) list_seeds: Option<&'a CandidateLists>,
+    /// The keys of the `for` rows the instance being built is in, outermost
+    /// first: where a replacement's carried instance state is found (`owned`).
+    pub(crate) row_path: Vec<String>,
     /// The environment every expression sees.
     pub env: Env<'a>,
     /// Run-time installed-family stack ids shared across commits in a session.
@@ -630,6 +637,7 @@ impl<'a> Update<'a> {
             frame_buffers: Vec::new(),
             child_buffer: Vec::new(),
             list_seeds: None,
+            row_path: Vec::new(),
             scroll_padding: None,
             scroll_margin: None,
             row_margins: None,

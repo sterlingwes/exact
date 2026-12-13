@@ -174,12 +174,13 @@ impl RegionInst {
                             frame.region = Some(self.region.0);
                             frame.row = slots.clone();
                             let inner = with_frame(frames, frame.clone());
-                            if let (Some(arm), Some(slots)) = (arm, slots.as_ref()) {
-                                init_owned(u, arm, slots, &inner)?;
-                            }
-                            let roots = realize(u, None, arm, &inner)?;
+                            let key = Value::Number(position as f64);
+                            u.row_path.push(super::owned::row_key(&key, 0));
+                            let built = build_row(u, arm, slots.as_ref(), &inner);
+                            u.row_path.pop();
+                            let roots = built?;
                             rows.push(Row {
-                                key: Value::Number(position as f64),
+                                key,
                                 dup: 0,
                                 frame,
                                 roots,
@@ -296,10 +297,10 @@ impl RegionInst {
                             let slots = new_row_slots(plan, arm, body, &mut slots_needed);
                             frame.row = slots.clone();
                             let inner = with_frame(frames, frame.clone());
-                            if let (Some(arm), Some(slots)) = (arm, slots.as_ref()) {
-                                init_owned(u, arm, slots, &inner)?;
-                            }
-                            let roots = realize(u, None, arm, &inner)?;
+                            u.row_path.push(super::owned::row_key(&key, dup));
+                            let built = build_row(u, arm, slots.as_ref(), &inner);
+                            u.row_path.pop();
+                            let roots = built?;
                             if dup > 0 {
                                 u.notes.push(repeated(self.region, &key, &key_text));
                             }
@@ -517,6 +518,19 @@ pub(super) fn write_initializer(
     }
 }
 
+/// A new row's slots, then its roots.
+fn build_row(
+    u: &mut Update<'_>,
+    arm: Option<ArmsId>,
+    slots: Option<&RowSlots>,
+    frames: &[Frame],
+) -> Result<Vec<Child>, InstanceError> {
+    if let (Some(arm), Some(slots)) = (arm, slots) {
+        init_owned(u, arm, slots, frames)?;
+    }
+    realize(u, None, arm, frames)
+}
+
 /// Start the slots arm `arm`'s new instance owns from their initializers,
 /// in plan order, evaluated in the instance's frames (`frames`, which end
 /// with its own), so one may read the row's item or the arm's binding and
@@ -530,9 +544,12 @@ pub(super) fn init_owned(
     let plan = u.env.plan;
     for (i, s) in plan.slots.iter().enumerate() {
         if s.owner == Some(arm) {
-            let v = u.eval_named(s.init, frames, || {
-                crate::RunnerError::state_initializer(plan.str(s.name))
-            })?;
+            let v = match super::owned::take(u, i, plan.str(s.name)) {
+                Some(carried) => carried,
+                None => u.eval_named(s.init, frames, || {
+                    crate::RunnerError::state_initializer(plan.str(s.name))
+                })?,
+            };
             if !v.conforms(plan, s.ty) {
                 return Err(InstanceError::slot_type(plan, &v, s.ty, plan.str(s.name)));
             }

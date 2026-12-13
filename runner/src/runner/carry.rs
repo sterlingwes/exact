@@ -52,6 +52,9 @@ pub struct Carried {
     pub slots: Vec<(String, Value)>,
     /// Tab panels' state (LLP 1075.003 §9.14): (panel `id`, slot name, value).
     pub panels: crate::instance::tabs::CarriedPanels,
+    /// The state `if`, `match` and `for` instances own: (the keys of the
+    /// rows around the instance, slot name, value) (`instance/owned.rs`).
+    pub owned: crate::instance::CarriedOwned,
     /// Resource name → (source name, arguments, value).
     pub resources: Vec<(String, String, Vec<Value>, Value)>,
     /// Kept entries waiting for their identifying arguments (LLP 1027.005
@@ -257,6 +260,10 @@ impl<D: super::DataSource> super::Runner<D> {
                 .map(|(s, v)| (self.plan.str(s.name).to_string(), v.clone()))
                 .collect(),
             panels: self.carry_panels(),
+            owned: self
+                .tree
+                .as_ref()
+                .map_or_else(Vec::new, |tree| tree.carry_owned(&self.plan)),
             resources: self
                 .resource_rows()
                 .zip(self.resources.iter().map(|row| &row.state))
@@ -1159,3 +1166,7 @@ mod tests {
         assert!(reloaded.take_requests().is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "owned_carry_tests.rs"]
+mod owned_carry_tests;
