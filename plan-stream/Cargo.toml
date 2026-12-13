@@ -1,0 +1,27 @@
+# A compiled plan as a stream of chunks: a preamble a client can boot, then
+# the view tree subtree by subtree, each prefix assembling to a whole plan.
+# Depends on the plan format alone; build.rs reads its table authority.
+[package]
+name = "exact-plan-stream"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Split a plan into a parent-first chunk stream and assemble a valid plan after each chunk"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "exact_plan_stream"
+
+[dependencies]
+exact-plan = { path = "../plan" }
+
+[build-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+# The stock compiler, for the Contract the tests stream.
+contract = { path = "../contract/cli" }
+exact-kernel = { path = "../kernel" }
+exact-runner = { path = "../runner" }
