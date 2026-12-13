@@ -98,6 +98,7 @@ fn same_carried(a: &exact_runner::Carried, b: &exact_runner::Carried) -> bool {
         keeps_answers,
         slots,
         panels,
+        owned,
         resources,
         waiting,
         streams,
@@ -168,6 +169,11 @@ fn same_carried(a: &exact_runner::Carried, b: &exact_runner::Carried) -> bool {
             .iter()
             .zip(&b.panels)
             .all(|((ap, an, av), (bp, bn, bv))| ap == bp && an == bn && equivalent(av, bv))
+        && owned.len() == b.owned.len()
+        && owned
+            .iter()
+            .zip(&b.owned)
+            .all(|((ar, an, av), (br, bn, bv))| ar == br && an == bn && equivalent(av, bv))
         && resources.len() == b.resources.len()
         && resources
             .iter()
