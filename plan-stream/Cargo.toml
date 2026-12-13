@@ -13,6 +13,10 @@ build = "build.rs"
 [lib]
 name = "exact_plan_stream"
 
+[[bin]]
+name = "exact-plan-stream"
+path = "src/main.rs"
+
 [dependencies]
 exact-plan = { path = "../plan" }
 
