@@ -1025,6 +1025,9 @@ public final class ExactSession {
         let restart = booted, found = foundFocus, kept = keptFocus
         foundFocus = false; keptFocus = nil
         awaitingTree = true // the tint a reset gives back is reported with the new tree
+        #if os(iOS) || os(tvOS)
+        let scrolled = restart && !batch.replacesTree ? presenter.scrollOffsetsById() : [:] // the reset below drops them (ScrollCarryIOS.swift)
+        #endif
         if batch.replacesTree { cancelStage(); runtime.held = false; presenter.segments.forgetReports() } else { resetHeld() }
         if restart { shareHost.reconcileAfterBoot(self) }
         viewsEpoch += 1
@@ -1036,6 +1039,9 @@ public final class ExactSession {
         appFileRoots = AppFiles.learn(runtime)
         resetActivationForReplacement()
         apply(batch)
+        #if os(iOS) || os(tvOS)
+        presenter.carryScrollOffsets(scrolled)
+        #endif
         finishWindowState(batch)
         reloadAssets(assetChanges)
         treeIsIn()
