@@ -401,6 +401,28 @@ typedef void (*ExactFontsFn)(void *ctx, const ExactFontCatalog *catalog);
 typedef void (*ExactFontAnswerFn)(void *ctx, const uint8_t *bytes, size_t len);
 uint8_t exact_font_sfnt(const uint8_t *bytes, size_t len, void *ctx, ExactFontAnswerFn answer);
 
+/* A plan streamed over a long-lived connection (exact-plan-stream's
+ * `Connection`), assembled on the device. `exact_plan_stream_open` makes a
+ * connection's assembler, freed by `exact_plan_stream_close`; one thread at a
+ * time uses it. `push` takes received bytes and calls `answer` for each event
+ * but the plans: 1 hello (UTF-8 text), 2 revision ({"id","label"}),
+ * 3 refused (text), 4 failed ({"revision","reason"}: that revision's other
+ * chunks are skipped), 5 complete ({"revision"}, with the revision's whole
+ * plan as bytes), 7 error (text). It returns 1 when a plan waits for `take`,
+ * 0 when none does, and 2 when the framing is lost: reconnect. `take`
+ * assembles the newest plan once, however many chunks arrived, and answers it
+ * as 6 latest ({"revision","label","chunks","pending","done"}, with the plan
+ * as bytes), returning 1; 0 when none waits; 2 when it did not assemble.
+ * `exact_plan_manifest` answers a plan's requirements manifest as JSON, kind
+ * 0, returning 1, or why the bytes are no plan, kind 7, returning 0. Text and
+ * bytes live only for the call. */
+typedef void (*ExactPlanStreamFn)(void *ctx, uint32_t kind, const uint8_t *text, size_t text_len, const uint8_t *bytes, size_t bytes_len);
+void *exact_plan_stream_open(void);
+void exact_plan_stream_close(void *stream);
+uint32_t exact_plan_stream_push(void *stream, const uint8_t *bytes, size_t len, void *ctx, ExactPlanStreamFn answer);
+uint32_t exact_plan_stream_take(void *stream, void *ctx, ExactPlanStreamFn answer);
+uint8_t exact_plan_manifest(const uint8_t *plan, size_t len, void *ctx, ExactPlanStreamFn answer);
+
 /* A request's reply is queued (LLP 1016 D2): called on the executor's
  * thread, carrying only ctx; the host hops to the runtime's thread and calls
  * exact_pump. May be NULL: replies then wait for the next exact_pump. A

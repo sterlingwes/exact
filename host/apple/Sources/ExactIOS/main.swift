@@ -119,6 +119,10 @@ nonisolated(unsafe) var planWatch: DispatchSourceTimer?
 /// resident compiler writes; when it changes, restart from it, state carried.
 /// A URL is the wire form (LLP 1023 Stage 1): the app's one connection.
 func watchPlan() {
+    // A server canvas streamed as plan chunks, assembled here (CanvasStream.swift).
+    if let stream = environment["EXACT_CANVAS_STREAM"] {
+        CanvasStream.start(stream, app: exact, environment: environment)
+    }
     guard let planPath = environment["EXACT_DEV_PLAN"] else { return }
     if planPath.hasPrefix("http://") || planPath.hasPrefix("https://") {
         exact.connect(planPath)
@@ -185,6 +189,37 @@ final class Controller: UIViewController {
     }
 }
 
+extension Controller {
+    /// The canvas stream's line (saved, offline, refused) in a small capsule above the bottom edge; nil removes it.
+    func showCanvasStatus(_ text: String?) {
+        let tag = 0x43_53_54
+        let existing = view.viewWithTag(tag) as? UILabel
+        guard let text else { existing?.removeFromSuperview(); return }
+        let label = existing ?? UILabel()
+        if existing == nil {
+            label.tag = tag
+            label.font = .preferredFont(forTextStyle: .footnote)
+            label.textColor = .secondaryLabel
+            label.backgroundColor = .secondarySystemBackground
+            label.textAlignment = .center
+            label.numberOfLines = 2
+            label.layer.cornerRadius = 12
+            label.layer.masksToBounds = true
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.accessibilityIdentifier = "canvas-stream-status"
+            view.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                label.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+                label.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
+                label.heightAnchor.constraint(greaterThanOrEqualToConstant: 28),
+            ])
+        }
+        label.text = "  \(text)  "
+        view.bringSubviewToFront(label)
+    }
+}
+
 func printSmoke() {
     print("boot \(String(format: "%.1f", session.bootMs)) ms; \(session.viewCount) views; root \(Int(session.rootSize.width))x\(Int(session.rootSize.height)); error \(session.bootError ?? "none")")
     print("startup: exec→main \(execToMainMs.map { String(format: "%.1f", $0) } ?? "?") ms; main→didFinishLaunching \(String(format: "%.1f", ExactEnv.stamps.first(where: { $0.0 == "didFinishLaunching" })?.1 ?? 0)) ms; →window \(String(format: "%.1f", ExactEnv.stamps.first(where: { $0.0 == "window" })?.1 ?? 0)) ms")
@@ -222,6 +257,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             session.launchPlan = bytes
             planRefusal = nil
         }
+        // A streamed canvas boots the last one this binary applied, until the server answers.
+        if environment["EXACT_CANVAS_STREAM"] != nil, environment["EXACT_PLAN"] == nil, environment["EXACT_DEV_PLAN"] == nil,
+           let cached = CanvasStream.cachedLaunchPlan() {
+            session.launchPlan = cached
+        }
         // Before any scene connects: the delegate methods of the host events this build takes (LLP 1133.001.000 D2).
         ExactComposition.installHostEvents(on: exact, applicationDelegate: nil, sceneDelegate: SceneDelegate.self)
         #if !os(tvOS)
@@ -245,6 +285,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         prebootEligible = !ExactEnv.agentMode && !ExactEnv.authoredChrome && ExactView.agentSize == nil
             && (launchOptions == nil || launchOptions!.isEmpty)
             && environment["EXACT_PLAN"] == nil && environment["EXACT_DEV_PLAN"] == nil && environment["EXACT_LAUNCH_URL"] == nil
+            && environment["EXACT_CANVAS_STREAM"] == nil
         #endif
         return true
     }
@@ -391,6 +432,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         let c = Controller()
         w.rootViewController = c
+        CanvasStream.current?.onStatus = { [weak c] text in c?.showCanvasStatus(text) }
         #if !os(tvOS)
         exactView.onStatusBarStyle = { [weak c] _ in
             c?.setNeedsStatusBarAppearanceUpdate()

@@ -70,6 +70,7 @@ macro_rules! host {
         $crate::spring_track_exports!();
         $crate::local_network_exports!();
         $crate::woff2_exports!();
+        $crate::plan_stream_exports!();
         thread_local! {
             static EXACT_RUNTIMES: ::std::cell::RefCell<$crate::abi::Registry<$data>> = ::std::cell::RefCell::new($crate::abi::Registry::default());
         }

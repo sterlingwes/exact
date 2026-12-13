@@ -28,6 +28,9 @@ exact-markdown = { path = "../../markdown" }
 exact-markdown-editor = { path = "../../markdown/editor" }
 exact-motion = { path = "../../motion" }
 exact-plan = { path = "../../plan" }
+# A plan streamed over a long-lived connection, assembled on the device
+# (`plan_stream.rs`).
+exact-plan-stream = { path = "../../plan-stream" }
 exact-route = { path = "../../route" }
 exact-raster = { path = "../raster" }
 exact-svg-file = { path = "../svg-file" }

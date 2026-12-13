@@ -1861,6 +1861,7 @@ dependencies = [
  "exact-markdown-editor",
  "exact-motion",
  "exact-plan",
+ "exact-plan-stream",
  "exact-raster",
  "exact-route",
  "exact-runner",
