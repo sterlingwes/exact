@@ -5,7 +5,8 @@
 use exact_kernel::Kernel;
 use exact_plan::{Plan, Value};
 use exact_plan_stream::{
-    encode_stream, split, Assembled, Assembler, Chunk, Granularity, Manifest, PENDING_TEST_ID,
+    encode_stream, envelope, split, Assembled, Assembler, Chunk, Connection, Event, Frame,
+    Granularity, Manifest, PENDING_TEST_ID,
 };
 use exact_runner::{Answer, DataError, DataSource, Request, Runner, Store};
 
@@ -252,6 +253,10 @@ fn state_set_while_streaming_survives_the_next_chunk() {
 fn the_manifest_lists_the_sources_and_commands_a_plan_uses() {
     let manifest = Manifest::of(&plan());
     assert_eq!(manifest.sources, ["items"]);
+    assert_eq!(
+        manifest.signatures,
+        ["(args: [string]) => { id: string; title: string }[]"]
+    );
     assert_eq!(manifest.commands, ["haptic", "openURL"]);
     assert!(manifest.modules.is_empty());
     let chunks = split(&plan(), Granularity::default()).unwrap();
@@ -366,4 +371,124 @@ fn repository_apps_stream_and_boot_at_every_prefix() {
         }
         assert_eq!(plans.last().unwrap().plan.encode(), plan.encode(), "{app}");
     }
+}
+
+const OTHER: &str = r#"component App
+  state on = false
+  view
+    column testId="root"
+      text "Second"
+      column testId="more"
+        column
+          text "Deeper"
+"#;
+
+/// A connection's bytes: a hello, then each plan as a revision.
+fn connection_stream(plans: &[&Plan], granularity: Granularity) -> Vec<u8> {
+    let mut bytes = envelope(&Frame::Hello("{\"shell\":\"1.1.0\"}".into()));
+    for (i, plan) in plans.iter().enumerate() {
+        bytes.extend(envelope(&Frame::Revision {
+            id: i as u64 + 1,
+            label: format!("rev {}", i + 1),
+        }));
+        bytes.extend(encode_stream(&split(plan, granularity).unwrap()));
+    }
+    bytes
+}
+
+#[test]
+fn a_connection_assembles_revision_after_revision_from_bytes_split_anywhere() {
+    let (first, second) = (plan(), contract::compile(OTHER).unwrap());
+    let fine = Granularity {
+        max_depth: Some(0),
+        max_nodes: None,
+    };
+    let bytes = connection_stream(&[&first, &second], fine);
+    let mut connection = Connection::new();
+    let (mut events, mut shown) = (Vec::new(), Vec::new());
+    for byte in bytes.chunks(7) {
+        events.extend(connection.push(byte).unwrap());
+        shown.extend(connection.take().unwrap());
+    }
+    assert_eq!(events[0], Event::Hello("{\"shell\":\"1.1.0\"}".into()));
+    let completes: Vec<_> = (events.iter())
+        .filter_map(|e| match e {
+            Event::Complete { revision, plan } => Some((*revision, plan.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        completes,
+        [(Some(1), first.encode()), (Some(2), second.encode())]
+    );
+    // Every plan shown validates; each revision ends on its whole plan.
+    for latest in &shown {
+        Plan::decode(&latest.plan).unwrap();
+    }
+    let last = |id| shown.iter().rfind(|l| l.revision == Some(id)).unwrap();
+    assert!(last(1).done && last(1).plan == first.encode());
+    assert!(last(2).done && last(2).plan == second.encode());
+    assert!(shown.iter().any(|l| !l.done && l.pending > 0));
+}
+
+#[test]
+fn a_host_that_falls_behind_takes_only_the_newest_plan() {
+    let fine = Granularity {
+        max_depth: Some(0),
+        max_nodes: None,
+    };
+    let chunks = split(&plan(), fine).unwrap();
+    assert!(chunks.len() > 3);
+    let mut connection = Connection::new();
+    connection
+        .push(&encode_stream(&chunks[..chunks.len() - 1]))
+        .unwrap();
+    assert!(connection.has_fresh());
+    let latest = connection.take().unwrap().unwrap();
+    assert_eq!(latest.chunks as usize, chunks.len() - 1);
+    assert_eq!(connection.take().unwrap(), None);
+    connection
+        .push(&encode_stream(&chunks[chunks.len() - 1..]))
+        .unwrap();
+    assert!(connection.take().unwrap().unwrap().done);
+}
+
+#[test]
+fn a_refusal_is_told_and_a_bad_revision_is_skipped_until_the_next() {
+    let mut bytes = envelope(&Frame::Refusal("client 9.9.9 has no shell".into()));
+    bytes.extend(envelope(&Frame::Revision {
+        id: 1,
+        label: "broken".into(),
+    }));
+    let chunks = split(&plan(), Granularity::default()).unwrap();
+    // A subtree before its preamble: the revision fails, the connection lives.
+    bytes.extend(encode_stream(&chunks[1..]));
+    bytes.extend(envelope(&Frame::Revision {
+        id: 2,
+        label: "good".into(),
+    }));
+    bytes.extend(encode_stream(&chunks));
+    let mut connection = Connection::new();
+    let events = connection.push(&bytes).unwrap();
+    assert_eq!(
+        events[0],
+        Event::Refused("client 9.9.9 has no shell".into())
+    );
+    assert!(matches!(
+        events[2],
+        Event::Failed {
+            revision: Some(1),
+            ..
+        }
+    ));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        Event::Complete {
+            revision: Some(2),
+            ..
+        }
+    )));
+    let latest = connection.take().unwrap().unwrap();
+    assert_eq!((latest.revision, latest.done), (Some(2), true));
+    assert_eq!(latest.plan, plan().encode());
 }

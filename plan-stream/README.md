@@ -38,7 +38,7 @@ length on a chunked HTTP body either way, and binary frames carry the plan's
 fixed-width row bytes as they are, where NDJSON would cost a base64 pass and a
 third more bytes. `FrameReader` reads frames from bytes split anywhere.
 
-1. **Preamble.** The stream version; the plan's format version, format digest,
+1. **Preamble.** The stream version (2); the plan's format version, format digest,
    kernel schema digest and compiler identity, which the client must match;
    the requirements manifest; the plan header; and every table except the view
    tree's, with the pool entries they reference. Last, the root's placeholder.
@@ -47,6 +47,41 @@ third more bytes. `FrameReader` reads frames from bytes split anywhere.
    `handlers`, `looks` and `media` rows, the strings, code and data only they
    reference, and placeholders for the `View`s below the cut.
 3. **Done**: pool entries nothing referenced, so the last plan is whole.
+
+### A connection: revisions, hello, refusal
+
+A long-lived response carries one plan after another. Three envelope frames
+share the chunks' framing:
+
+| kind | frame | payload |
+|---|---|---|
+| 1, 2, 3 | preamble, subtree, done | as above |
+| 4 | revision | u64 revision id (LE), then a UTF-8 label |
+| 5 | hello | UTF-8, the server's choice (JSON here) |
+| 6 | refusal | UTF-8, why the server sends this client no plan |
+
+A revision frame starts a new plan: the chunks after it begin with a
+preamble. A server sends a hello at once, because Apple's URLSession hands
+over a response only when its first body bytes arrive. A stream with no
+envelope (one plan's chunks) still reads: its preamble starts the plan.
+
+`Connection` is the client's side. `push(bytes)` reads every whole frame and
+returns the events: hello, revision, refusal, `Complete` with a revision's
+whole plan, and `Failed` when a revision's chunk could not be read or
+assembled. A failed revision's other chunks are skipped until the next
+revision. `take()` assembles the newest plan once, however many chunks
+arrived since the last take, so a host that falls behind applies the newest
+plan instead of queueing every one. A framing error (an empty or oversized
+frame) is the connection's end: the host reconnects.
+
+### Stream version 2
+
+The preamble's manifest adds `signatures`, one per application source and in
+the same order: its parameters and answer spelled out by structure, such as
+`(args: [string]) => { id: string; title: string }[]`. A client can send the
+manifest of the plan it was built with, and a server can compare signatures
+without either side naming shapes. `exact-plan-stream manifest` prints them as
+an object keyed by source.
 
 ### Why the preamble holds what it holds
 

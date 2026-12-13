@@ -72,6 +72,11 @@ impl Assembler {
         self.state.as_ref().map(|s| s.preamble.kernel_schema_digest)
     }
 
+    /// The chunks applied so far.
+    pub fn chunks(&self) -> u32 {
+        self.chunks
+    }
+
     /// Whether the stream's end has arrived.
     pub fn is_done(&self) -> bool {
         self.done

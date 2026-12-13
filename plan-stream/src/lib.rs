@@ -21,6 +21,7 @@
 
 mod assemble;
 mod chunk;
+mod connection;
 mod layout;
 mod manifest;
 mod refs;
@@ -29,14 +30,15 @@ mod wire;
 
 pub use assemble::{Assembled, Assembler};
 pub use chunk::{Chunk, ChunkKind};
+pub use connection::{Connection, Event, Latest};
 pub use manifest::{EventUse, FetchUse, Manifest, ModuleUse, ViewUse};
 pub use split::{split, Granularity};
-pub use wire::{encode_stream, frame, FrameReader};
+pub use wire::{encode_stream, envelope, frame, Frame, FrameKind, FrameReader};
 
 use exact_plan::{Plan, PlanError};
 
 /// The stream format's version, which a client must know to read it.
-pub const STREAM_VERSION: u32 = 1;
+pub const STREAM_VERSION: u32 = 2;
 
 /// The `testId` every placeholder carries.
 pub const PENDING_TEST_ID: &str = "stream-pending";

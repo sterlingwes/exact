@@ -19,6 +19,11 @@ pub struct Manifest {
     pub surface: String,
     /// Sources the app's data module answers.
     pub sources: Vec<String>,
+    /// Each of [`sources`](Self::sources)' signatures, in the same order:
+    /// its parameters and answer spelled out by structure, as
+    /// `(args: [string]) => { id: string; title: string }[]`. Two builds whose
+    /// signatures match ask and answer the same shapes.
+    pub signatures: Vec<String>,
     /// Sources the runner answers itself (device facts, geometry, the clock's kin).
     pub runner_sources: Vec<String>,
     /// Sources the runner answers with one HTTP request, and their origins.
@@ -102,6 +107,9 @@ impl Manifest {
             app_id: plan.app_id.clone(),
             surface: plan.surface.clone(),
             sources: plan.application_source_rows().map(|r| s(r.name)).collect(),
+            signatures: (plan.application_source_rows())
+                .map(|r| signature(plan, r))
+                .collect(),
             runner_sources: (plan.sources.iter())
                 .map(|r| s(r.name))
                 .filter(|name| !data_module_source(name))
@@ -163,6 +171,16 @@ impl Manifest {
             ("app_id", json_string(&self.app_id)),
             ("surface", json_string(&self.surface)),
             ("sources", list(&self.sources)),
+            (
+                "signatures",
+                format!(
+                    "{{{}}}",
+                    (self.sources.iter().zip(&self.signatures))
+                        .map(|(name, sig)| format!("{}: {}", json_string(name), json_string(sig)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
             ("runner_sources", list(&self.runner_sources)),
             (
                 "fetches",
@@ -230,7 +248,7 @@ impl Manifest {
     pub(crate) fn encode(&self, w: &mut Writer) {
         w.string(&self.app_id);
         w.string(&self.surface);
-        for list in [&self.sources, &self.runner_sources] {
+        for list in [&self.sources, &self.signatures, &self.runner_sources] {
             strings(w, list);
         }
         w.u32(self.fetches.len() as u32);
@@ -259,6 +277,7 @@ impl Manifest {
             app_id: r.string()?,
             surface: r.string()?,
             sources: read_strings(r)?,
+            signatures: read_strings(r)?,
             runner_sources: read_strings(r)?,
             ..Manifest::default()
         };
@@ -291,10 +310,56 @@ impl Manifest {
                 declared,
             });
         }
+        if m.signatures.len() != m.sources.len() {
+            return Err(crate::StreamError::Malformed("manifest signatures"));
+        }
         m.commands = read_strings(r)?;
         m.hatches = read_strings(r)?;
         m.assets = read_strings(r)?;
         Ok(m)
+    }
+}
+
+/// A source's parameters and answer, spelled out by structure.
+fn signature(plan: &Plan, row: &exact_plan::SourcesRow) -> String {
+    let params: Vec<_> = (row.params.iter())
+        .map(|p| type_text(plan, plan.source_param(p).ty))
+        .collect();
+    format!(
+        "(args: [{}]) => {}",
+        params.join(", "),
+        type_text(plan, row.ty)
+    )
+}
+
+fn type_text(plan: &Plan, id: exact_plan::TypesId) -> String {
+    use exact_plan::TypeKind;
+    let row = plan.type_(id);
+    let elem = || {
+        row.elem
+            .map_or("unknown".to_string(), |e| type_text(plan, e))
+    };
+    match row.kind {
+        TypeKind::Number => "number".into(),
+        TypeKind::Bool => "boolean".into(),
+        TypeKind::Unit => "void".into(),
+        // A string type with members is an enumeration of them.
+        TypeKind::String if row.fields.len > 0 => (row.fields.iter())
+            .map(|f| format!("{:?}", plan.str(plan.field(f).name)))
+            .collect::<Vec<_>>()
+            .join(" | "),
+        TypeKind::String => "string".into(),
+        TypeKind::Option => format!("{} | null", elem()),
+        TypeKind::List => format!("{}[]", elem()),
+        TypeKind::Record => {
+            let fields: Vec<_> = (row.fields.iter())
+                .map(|f| {
+                    let field = plan.field(f);
+                    format!("{}: {}", plan.str(field.name), type_text(plan, field.ty))
+                })
+                .collect();
+            format!("{{ {} }}", fields.join("; "))
+        }
     }
 }
 
